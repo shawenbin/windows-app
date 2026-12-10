@@ -1,0 +1,323 @@
+<Application x:Class="多彩MarkDown.应用"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ShutdownMode="OnLastWindowClose">
+    <Application.Resources>
+        <SolidColorBrush x:Key="窗口背景画刷" Color="#000000" />
+        <SolidColorBrush x:Key="菜单背景画刷" Color="#000000" />
+        <SolidColorBrush x:Key="弹出菜单背景画刷" Color="#101010" />
+        <SolidColorBrush x:Key="悬浮背景画刷" Color="#242424" />
+        <SolidColorBrush x:Key="正文画刷" Color="#E8EDF2" />
+        <SolidColorBrush x:Key="次要文字画刷" Color="#8B949E" />
+        <SolidColorBrush x:Key="边框画刷" Color="#252525" />
+        <SolidColorBrush x:Key="选中背景画刷" Color="#1F4B79" />
+        <SolidColorBrush x:Key="链接画刷" Color="#6CB6FF" />
+        <SolidColorBrush x:Key="标题画刷" Color="#79C0FF" />
+        <SolidColorBrush x:Key="粗体画刷" Color="#FFD166" />
+        <SolidColorBrush x:Key="斜体画刷" Color="#D2A8FF" />
+        <SolidColorBrush x:Key="代码画刷" Color="#7EE787" />
+        <SolidColorBrush x:Key="代码背景画刷" Color="#0D1117" />
+        <SolidColorBrush x:Key="引用画刷" Color="#9DAFBE" />
+        <SolidColorBrush x:Key="列表画刷" Color="#F778BA" />
+        <SolidColorBrush x:Key="高亮画刷" Color="#F2CC60" />
+
+        <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}" Color="#000000" />
+        <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#E8EDF2" />
+        <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#101010" />
+        <SolidColorBrush x:Key="{x:Static SystemColors.ControlTextBrushKey}" Color="#E8EDF2" />
+        <SolidColorBrush x:Key="{x:Static SystemColors.MenuBrushKey}" Color="#000000" />
+        <SolidColorBrush x:Key="{x:Static SystemColors.MenuTextBrushKey}" Color="#E8EDF2" />
+        <SolidColorBrush x:Key="{x:Static SystemColors.MenuHighlightBrushKey}" Color="#242424" />
+        <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#1F4B79" />
+        <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="{x:Static SystemColors.GrayTextBrushKey}" Color="#6E7681" />
+
+        <DropShadowEffect x:Key="菜单阴影" BlurRadius="18" ShadowDepth="3" Direction="270" Opacity="0.65" Color="#000000" />
+
+        <Style TargetType="Window">
+            <Setter Property="Background" Value="{StaticResource 窗口背景画刷}" />
+            <Setter Property="Foreground" Value="{StaticResource 正文画刷}" />
+        </Style>
+
+        <Style TargetType="Menu">
+            <Setter Property="Background" Value="{StaticResource 菜单背景画刷}" />
+            <Setter Property="Foreground" Value="{StaticResource 正文画刷}" />
+            <Setter Property="BorderBrush" Value="{StaticResource 边框画刷}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Padding" Value="5,1" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Height" Value="32" />
+        </Style>
+
+        <!-- 所有菜单项共用一个模板，再按角色调整，避免系统模板产生按钮式边框。 -->
+        <ControlTemplate x:Key="平坦菜单项模板" TargetType="MenuItem">
+            <Grid>
+                <Border x:Name="菜单背景"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        CornerRadius="3"
+                        Padding="10,6">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="图标列" Width="26" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition x:Name="快捷键列" Width="Auto" />
+                            <ColumnDefinition x:Name="箭头列" Width="22" />
+                        </Grid.ColumnDefinitions>
+                        <ContentPresenter x:Name="图标内容"
+                                          ContentSource="Icon"
+                                          VerticalAlignment="Center"
+                                          HorizontalAlignment="Center" />
+                        <ContentPresenter Grid.Column="1"
+                                          ContentSource="Header"
+                                          RecognizesAccessKey="True"
+                                          VerticalAlignment="Center"
+                                          TextElement.Foreground="{TemplateBinding Foreground}" />
+                        <ContentPresenter x:Name="快捷键内容"
+                                          Grid.Column="2"
+                                          ContentSource="InputGestureText"
+                                          VerticalAlignment="Center"
+                                          HorizontalAlignment="Right"
+                                          Margin="28,0,0,0"
+                                          TextElement.Foreground="{StaticResource 次要文字画刷}" />
+                        <Path x:Name="子菜单箭头"
+                              Grid.Column="3"
+                              Data="M 0,0 L 5,4 L 0,8 Z"
+                              Fill="{TemplateBinding Foreground}"
+                              Width="5"
+                              Height="8"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Visibility="Collapsed" />
+                    </Grid>
+                </Border>
+                <Popup x:Name="PART_Popup"
+                       Placement="Bottom"
+                       VerticalOffset="2"
+                       AllowsTransparency="True"
+                       Focusable="False"
+                       PopupAnimation="Fade"
+                       IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}">
+                    <Border MinWidth="224"
+                            Padding="4"
+                            Background="{StaticResource 弹出菜单背景画刷}"
+                            BorderBrush="{StaticResource 边框画刷}"
+                            BorderThickness="1"
+                            CornerRadius="5"
+                            Effect="{StaticResource 菜单阴影}">
+                        <StackPanel IsItemsHost="True"
+                                    KeyboardNavigation.DirectionalNavigation="Cycle" />
+                    </Border>
+                </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+                <Trigger Property="MenuItem.Role" Value="TopLevelHeader">
+                    <Setter TargetName="菜单背景" Property="Padding" Value="11,4" />
+                    <Setter TargetName="图标列" Property="Width" Value="0" />
+                    <Setter TargetName="快捷键列" Property="Width" Value="0" />
+                    <Setter TargetName="箭头列" Property="Width" Value="0" />
+                    <Setter TargetName="快捷键内容" Property="Visibility" Value="Collapsed" />
+                </Trigger>
+                <Trigger Property="MenuItem.Role" Value="TopLevelItem">
+                    <Setter TargetName="菜单背景" Property="Padding" Value="11,4" />
+                    <Setter TargetName="图标列" Property="Width" Value="0" />
+                    <Setter TargetName="快捷键列" Property="Width" Value="0" />
+                    <Setter TargetName="箭头列" Property="Width" Value="0" />
+                    <Setter TargetName="快捷键内容" Property="Visibility" Value="Collapsed" />
+                </Trigger>
+                <Trigger Property="MenuItem.Role" Value="SubmenuHeader">
+                    <Setter TargetName="子菜单箭头" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="PART_Popup" Property="Placement" Value="Right" />
+                    <Setter TargetName="PART_Popup" Property="HorizontalOffset" Value="-2" />
+                    <Setter TargetName="PART_Popup" Property="VerticalOffset" Value="-5" />
+                </Trigger>
+                <Trigger Property="MenuItem.Role" Value="SubmenuItem">
+                    <Setter TargetName="箭头列" Property="Width" Value="10" />
+                </Trigger>
+                <Trigger Property="IsHighlighted" Value="True">
+                    <Setter TargetName="菜单背景" Property="Background" Value="{StaticResource 悬浮背景画刷}" />
+                </Trigger>
+                <Trigger Property="IsSubmenuOpen" Value="True">
+                    <Setter TargetName="菜单背景" Property="Background" Value="{StaticResource 悬浮背景画刷}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{StaticResource 次要文字画刷}" />
+                    <Setter Property="Opacity" Value="0.45" />
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+
+        <Style TargetType="MenuItem">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource 正文画刷}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Template" Value="{StaticResource 平坦菜单项模板}" />
+        </Style>
+
+        <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+            <Setter Property="Height" Value="9" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Margin="8,4" Background="{StaticResource 边框画刷}" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <ControlTemplate x:Key="透明轨道按钮模板" TargetType="RepeatButton">
+            <Border Background="Transparent" />
+        </ControlTemplate>
+
+        <Style TargetType="ScrollBar">
+            <Setter Property="Background" Value="{StaticResource 窗口背景画刷}" />
+            <Setter Property="Width" Value="10" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="{TemplateBinding Background}" SnapsToDevicePixels="True">
+                            <Track x:Name="PART_Track"
+                                   Orientation="{TemplateBinding Orientation}"
+                                   Minimum="{TemplateBinding Minimum}"
+                                   Maximum="{TemplateBinding Maximum}"
+                                   Value="{Binding Value, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                   ViewportSize="{TemplateBinding ViewportSize}"
+                                   IsDirectionReversed="True">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton x:Name="减少按钮"
+                                                  Command="{x:Static ScrollBar.PageUpCommand}"
+                                                  Focusable="False"
+                                                  Template="{StaticResource 透明轨道按钮模板}" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border x:Name="滑块边框"
+                                                        Margin="2,3"
+                                                        CornerRadius="4"
+                                                        Background="#3A3F46"
+                                                        Cursor="Hand" />
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="滑块边框" Property="Background" Value="#5B6570" />
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="滑块边框" Property="Background" Value="#79C0FF" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton x:Name="增加按钮"
+                                                  Command="{x:Static ScrollBar.PageDownCommand}"
+                                                  Focusable="False"
+                                                  Template="{StaticResource 透明轨道按钮模板}" />
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Orientation" Value="Horizontal">
+                                <Setter Property="Width" Value="Auto" />
+                                <Setter Property="Height" Value="10" />
+                                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False" />
+                                <Setter TargetName="减少按钮" Property="Command" Value="{x:Static ScrollBar.PageLeftCommand}" />
+                                <Setter TargetName="增加按钮" Property="Command" Value="{x:Static ScrollBar.PageRightCommand}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.3" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#1F4B79" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="按钮背景"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="按钮背景" Property="Background" Value="#2A6EBB" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="按钮背景" Property="Background" Value="#173B60" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="{StaticResource 窗口背景画刷}" />
+            <Setter Property="Foreground" Value="{StaticResource 正文画刷}" />
+            <Setter Property="CaretBrush" Value="#79C0FF" />
+            <Setter Property="SelectionBrush" Value="{StaticResource 选中背景画刷}" />
+            <Setter Property="SelectionOpacity" Value="0.8" />
+            <Setter Property="BorderBrush" Value="{StaticResource 边框画刷}" />
+        </Style>
+
+        <Style TargetType="RichTextBox">
+            <Setter Property="Background" Value="{StaticResource 窗口背景画刷}" />
+            <Setter Property="Foreground" Value="{StaticResource 正文画刷}" />
+            <Setter Property="CaretBrush" Value="#79C0FF" />
+            <Setter Property="SelectionBrush" Value="{StaticResource 选中背景画刷}" />
+            <Setter Property="SelectionOpacity" Value="0.8" />
+            <Setter Property="BorderBrush" Value="{StaticResource 边框画刷}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+
+        <Style TargetType="FlowDocumentScrollViewer">
+            <Setter Property="Background" Value="{StaticResource 窗口背景画刷}" />
+            <Setter Property="Foreground" Value="{StaticResource 正文画刷}" />
+            <Setter Property="BorderBrush" Value="{StaticResource 边框画刷}" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+        </Style>
+
+        <Style TargetType="FlowDocument">
+            <Setter Property="Background" Value="{StaticResource 窗口背景画刷}" />
+            <Setter Property="Foreground" Value="{StaticResource 正文画刷}" />
+        </Style>
+
+        <Style TargetType="Hyperlink">
+            <Setter Property="Foreground" Value="{StaticResource 链接画刷}" />
+        </Style>
+
+        <Style TargetType="StatusBar">
+            <Setter Property="Background" Value="{StaticResource 菜单背景画刷}" />
+            <Setter Property="Foreground" Value="{StaticResource 次要文字画刷}" />
+            <Setter Property="BorderBrush" Value="{StaticResource 边框画刷}" />
+            <Setter Property="BorderThickness" Value="0,1,0,0" />
+            <Setter Property="Padding" Value="8,2" />
+        </Style>
+
+        <Style TargetType="StatusBarItem">
+            <Setter Property="Foreground" Value="{StaticResource 次要文字画刷}" />
+        </Style>
+
+        <Style TargetType="ToolTip">
+            <Setter Property="Background" Value="{StaticResource 弹出菜单背景画刷}" />
+            <Setter Property="Foreground" Value="{StaticResource 正文画刷}" />
+            <Setter Property="BorderBrush" Value="{StaticResource 边框画刷}" />
+        </Style>
+    </Application.Resources>
+</Application>

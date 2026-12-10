@@ -1,0 +1,13 @@
+# 构建产物，不应提交仓库
+bin/
+obj/
+
+# 包产物：体积大且可随时由 打包MSIX.ps1 重新生成
+*.msix
+*.msixbundle
+
+# 签名材料：证书私钥绝不入库
+*.pfx
+*.cer
+*.pvk
+*.snk

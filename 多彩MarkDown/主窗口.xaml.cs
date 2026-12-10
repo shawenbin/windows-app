@@ -1,0 +1,552 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Navigation;
+using Markdig;
+using Microsoft.Win32;
+using WpfMarkdown = Markdig.Wpf.Markdown;
+
+namespace 多彩MarkDown;
+
+/// <summary>
+/// 提供文本模式源码编辑与渲染模式富文本编辑，并负责两种模式之间的 Markdown 同步。
+/// </summary>
+public partial class 主窗口 : Window
+{
+    private static readonly UTF8Encoding UTF8无BOM = new(false);
+    private static readonly MarkdownPipeline 渲染管道 = new MarkdownPipelineBuilder()
+        .UseAdvancedExtensions()
+        .Build();
+
+    private string? 当前文件路径;
+    private bool 已修改;
+    private bool 正在更新文档;
+    private bool 是否渲染模式;
+    private bool 渲染内容已修改;
+
+    public 主窗口()
+    {
+        InitializeComponent();
+        SourceInitialized += 主窗口_源已初始化;
+        渲染编辑区.AddHandler(Hyperlink.RequestNavigateEvent, new RequestNavigateEventHandler(超链接_跳转));
+        DataObject.AddPastingHandler(渲染编辑区, 渲染编辑区_粘贴);
+        更新标题();
+    }
+
+    /// <summary>
+    /// 打开通过命令行参数传入的文档。
+    /// </summary>
+    public void 打开启动文档(string 路径)
+    {
+        尝试打开文档(路径);
+    }
+
+    private void 新建_Click(object sender, RoutedEventArgs e) => 新建文档();
+
+    private void 打开_Click(object sender, RoutedEventArgs e) => 打开文档();
+
+    private void 保存_Click(object sender, RoutedEventArgs e) => 保存文档();
+
+    private void 另存为_Click(object sender, RoutedEventArgs e) => 另存为文档();
+
+    private void 退出_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void 切换模式_Click(object sender, RoutedEventArgs e) => 切换文本渲染模式();
+
+    private void 行内样式_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string 标记 })
+        {
+            应用行内样式(标记);
+        }
+    }
+
+    private void 块级样式_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string 样式 })
+        {
+            应用块级样式(样式);
+        }
+    }
+
+    private void 清除样式_Click(object sender, RoutedEventArgs e) => 清除选区样式();
+
+    private void 关于_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var 窗口 = new 关于窗口 { Owner = this };
+            窗口.ShowDialog();
+        }
+        catch (Exception 异常)
+        {
+            MessageBox.Show(this, $"无法打开关于窗口：\n{异常.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void 应用行内样式(string 标记)
+    {
+        if (是否渲染模式)
+        {
+            富文本样式.应用行内样式(渲染编辑区, 标记);
+            标记渲染内容已修改();
+        }
+        else
+        {
+            文本样式.应用行内样式(编辑框, 标记);
+        }
+    }
+
+    private void 应用块级样式(string 样式)
+    {
+        if (是否渲染模式)
+        {
+            富文本样式.应用块级样式(渲染编辑区, 样式);
+            标记渲染内容已修改();
+        }
+        else
+        {
+            文本样式.应用块级样式(编辑框, 样式);
+        }
+    }
+
+    private void 清除选区样式()
+    {
+        if (是否渲染模式)
+        {
+            富文本样式.清除样式(渲染编辑区);
+            标记渲染内容已修改();
+        }
+        else
+        {
+            文本样式.清除样式(编辑框);
+        }
+    }
+
+    private void 新建文档()
+    {
+        if (!确认未保存更改())
+        {
+            return;
+        }
+
+        设置文档内容(string.Empty, null);
+    }
+
+    private void 打开文档()
+    {
+        if (!确认未保存更改())
+        {
+            return;
+        }
+
+        var 对话框 = new OpenFileDialog
+        {
+            Title = "打开 Markdown 文档",
+            Filter = "Markdown 文档 (*.md;*.markdown;*.mdown;*.mkd)|*.md;*.markdown;*.mdown;*.mkd|文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*",
+            DefaultExt = ".md",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        if (对话框.ShowDialog(this) == true)
+        {
+            尝试打开文档(对话框.FileName);
+        }
+    }
+
+    private void 尝试打开文档(string 路径)
+    {
+        try
+        {
+            var 内容 = File.ReadAllText(路径);
+            设置文档内容(内容, Path.GetFullPath(路径), 打开后渲染: true);
+        }
+        catch (Exception 异常) when (异常 is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            MessageBox.Show(this, $"无法打开文档：\n{异常.Message}", "打开失败", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private bool 保存文档()
+    {
+        if (string.IsNullOrWhiteSpace(当前文件路径))
+        {
+            return 另存为文档();
+        }
+
+        return 写入当前文档(当前文件路径);
+    }
+
+    private bool 另存为文档()
+    {
+        var 对话框 = new SaveFileDialog
+        {
+            Title = "保存 Markdown 文档",
+            Filter = "Markdown 文档 (*.md)|*.md|所有文件 (*.*)|*.*",
+            DefaultExt = ".md",
+            AddExtension = true,
+            OverwritePrompt = true,
+            FileName = 当前文件路径 is null ? "未命名.md" : Path.GetFileName(当前文件路径)
+        };
+
+        if (!string.IsNullOrEmpty(当前文件路径))
+        {
+            对话框.InitialDirectory = Path.GetDirectoryName(当前文件路径);
+        }
+
+        return 对话框.ShowDialog(this) == true && 写入当前文档(对话框.FileName);
+    }
+
+    private bool 写入当前文档(string 路径)
+    {
+        try
+        {
+            同步渲染到源码();
+        }
+        catch (Exception 异常)
+        {
+            MessageBox.Show(this, $"无法将渲染内容同步为 Markdown：\n{异常.Message}", "同步失败", MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
+        }
+
+        try
+        {
+            File.WriteAllText(路径, 编辑框.Text, UTF8无BOM);
+            当前文件路径 = Path.GetFullPath(路径);
+            已修改 = false;
+            渲染内容已修改 = false;
+            更新标题();
+            状态文本.Text = $"已保存：{当前文件路径}";
+            return true;
+        }
+        catch (Exception 异常) when (异常 is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            MessageBox.Show(this, $"无法保存文档：\n{异常.Message}", "保存失败", MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
+        }
+    }
+
+    private void 设置文档内容(string 内容, string? 路径, bool 打开后渲染 = false)
+    {
+        正在更新文档 = true;
+        try
+        {
+            编辑框.Text = 内容;
+            渲染编辑区.Document = new FlowDocument();
+            当前文件路径 = 路径;
+            已修改 = false;
+            渲染内容已修改 = false;
+        }
+        finally
+        {
+            正在更新文档 = false;
+        }
+
+        显示文本模式();
+        更新标题();
+        更新编辑状态();
+
+        if (打开后渲染)
+        {
+            显示渲染模式();
+        }
+    }
+
+    private bool 确认未保存更改()
+    {
+        if (!已修改)
+        {
+            return true;
+        }
+
+        var 选择 = MessageBox.Show(
+            this,
+            "当前文档有未保存的更改，是否先保存？",
+            "未保存的更改",
+            MessageBoxButton.YesNoCancel,
+            MessageBoxImage.Question);
+
+        return 选择 switch
+        {
+            MessageBoxResult.Yes => 保存文档(),
+            MessageBoxResult.No => true,
+            _ => false
+        };
+    }
+
+    private void 编辑框_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (正在更新文档)
+        {
+            return;
+        }
+
+        已修改 = true;
+        更新标题();
+        更新编辑状态();
+    }
+
+    private void 渲染编辑区_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (正在更新文档 || !是否渲染模式)
+        {
+            return;
+        }
+
+        标记渲染内容已修改();
+    }
+
+    private void 渲染编辑区_粘贴(object sender, DataObjectPastingEventArgs e)
+    {
+        var 文本 = e.DataObject.GetData(DataFormats.UnicodeText) as string
+            ?? e.DataObject.GetData(DataFormats.Text) as string;
+        e.CancelCommand();
+        e.Handled = true;
+
+        if (文本 is null)
+        {
+            return;
+        }
+
+        渲染编辑区.Selection.Text = 文本;
+        渲染编辑区.CaretPosition = 渲染编辑区.Selection.End;
+        标记渲染内容已修改();
+        渲染编辑区.Focus();
+    }
+
+    private void 标记渲染内容已修改()
+    {
+        渲染内容已修改 = true;
+        已修改 = true;
+        更新标题();
+        更新编辑状态();
+    }
+
+    private void 更新标题()
+    {
+        var 文件名 = 当前文件路径 is null ? "未命名" : Path.GetFileName(当前文件路径);
+        Title = $"{(已修改 ? "*" : string.Empty)}{文件名} - 多彩MarkDown";
+
+        if (!已修改)
+        {
+            状态文本.Text = 当前文件路径 ?? "未命名";
+        }
+    }
+
+    private void 更新编辑状态()
+    {
+        var 字符数 = 是否渲染模式
+            ? new TextRange(渲染编辑区.Document.ContentStart, 渲染编辑区.Document.ContentEnd).Text.TrimEnd('\r', '\n').Length
+            : 编辑框.Text.Length;
+        字数状态.Text = $"{字符数} 个字符";
+    }
+
+    private void 切换文本渲染模式()
+    {
+        if (是否渲染模式)
+        {
+            try
+            {
+                同步渲染到源码();
+                显示文本模式();
+            }
+            catch (Exception 异常)
+            {
+                MessageBox.Show(this, $"无法同步渲染内容：\n{异常.Message}", "同步失败", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            return;
+        }
+
+        显示渲染模式();
+    }
+
+    private void 显示渲染模式()
+    {
+        try
+        {
+            正在更新文档 = true;
+            var 渲染文档 = WpfMarkdown.ToFlowDocument(编辑框.Text, 渲染管道);
+            预览样式.配置文档(渲染文档);
+            渲染编辑区.Document = 渲染文档;
+            渲染编辑区.UpdateLayout();
+            预览样式.应用类型颜色(渲染文档);
+
+            渲染内容已修改 = false;
+            是否渲染模式 = true;
+            编辑框.Visibility = Visibility.Collapsed;
+            渲染编辑区.Visibility = Visibility.Visible;
+            模式菜单.Header = "文本模式";
+        }
+        catch (Exception 异常)
+        {
+            MessageBox.Show(this, $"无法生成渲染视图：\n{异常.Message}", "渲染失败", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            正在更新文档 = false;
+        }
+
+        渲染编辑区.Focus();
+        更新编辑状态();
+    }
+
+    private void 显示文本模式()
+    {
+        是否渲染模式 = false;
+        渲染编辑区.Visibility = Visibility.Collapsed;
+        编辑框.Visibility = Visibility.Visible;
+        模式菜单.Header = "渲染模式";
+        编辑框.Focus();
+        更新编辑状态();
+    }
+
+    private void 同步渲染到源码()
+    {
+        if (!是否渲染模式 || !渲染内容已修改)
+        {
+            return;
+        }
+
+        var Markdown内容 = Markdown序列化.转换(渲染编辑区.Document);
+        正在更新文档 = true;
+        try
+        {
+            编辑框.Text = Markdown内容;
+            渲染内容已修改 = false;
+        }
+        finally
+        {
+            正在更新文档 = false;
+        }
+    }
+
+    private void 超链接_跳转(object sender, RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+
+        if (e.Uri.IsAbsoluteUri && (e.Uri.Scheme == Uri.UriSchemeHttp || e.Uri.Scheme == Uri.UriSchemeHttps))
+        {
+            Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+        }
+    }
+
+    private void 主窗口_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F5)
+        {
+            切换文本渲染模式();
+            e.Handled = true;
+            return;
+        }
+
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            switch (e.Key)
+            {
+                case Key.N:
+                    新建文档();
+                    break;
+                case Key.O:
+                    打开文档();
+                    break;
+                case Key.S:
+                    保存文档();
+                    break;
+                case Key.B:
+                    应用行内样式("**");
+                    break;
+                case Key.I:
+                    应用行内样式("*");
+                    break;
+                case Key.D1:
+                    应用块级样式("一级标题");
+                    break;
+                case Key.D2:
+                    应用块级样式("二级标题");
+                    break;
+                case Key.D3:
+                    应用块级样式("三级标题");
+                    break;
+                case Key.D0:
+                    应用块级样式("正文");
+                    break;
+                case Key.Q:
+                    应用块级样式("引用");
+                    break;
+                case Key.U:
+                    应用块级样式("无序列表");
+                    break;
+                case Key.Space:
+                    清除选区样式();
+                    break;
+                default:
+                    return;
+            }
+
+            e.Handled = true;
+            return;
+        }
+
+        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            switch (e.Key)
+            {
+                case Key.S:
+                    另存为文档();
+                    break;
+                case Key.B:
+                    应用行内样式("***");
+                    break;
+                case Key.X:
+                    应用行内样式("~~");
+                    break;
+                case Key.H:
+                    应用行内样式("==");
+                    break;
+                case Key.C:
+                    应用行内样式("`");
+                    break;
+                case Key.O:
+                    应用块级样式("有序列表");
+                    break;
+                default:
+                    return;
+            }
+
+            e.Handled = true;
+        }
+    }
+
+    private void 主窗口_源已初始化(object? sender, EventArgs e)
+    {
+        var 窗口句柄 = new WindowInteropHelper(this).Handle;
+        var 启用暗色 = 1;
+        var 结果 = 设置窗口属性(窗口句柄, 20, ref 启用暗色, Marshal.SizeOf<int>());
+
+        if (结果 != 0)
+        {
+            设置窗口属性(窗口句柄, 19, ref 启用暗色, Marshal.SizeOf<int>());
+        }
+    }
+
+    [DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")]
+    private static extern int 设置窗口属性(IntPtr 窗口句柄, int 属性, ref int 属性值, int 值长度);
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!确认未保存更改())
+        {
+            e.Cancel = true;
+        }
+
+        base.OnClosing(e);
+    }
+}
