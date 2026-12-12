@@ -54,9 +54,10 @@ internal static class 预览样式
             (TextElement.BackgroundProperty, 取画刷("代码背景画刷")),
             (TextElement.FontFamilyProperty, 代码字体),
             (TextElement.FontSizeProperty, 15.0),
-            (Block.LineHeightProperty, 25.0),
-            (Block.PaddingProperty, new Thickness(18, 14, 18, 14)),
-            (Block.MarginProperty, new Thickness(0, 4, 0, 20)),
+            // 行高不宜远大于字号：多出的高度会全部落在文字下方，看起来“下间距过大”。
+            (Block.LineHeightProperty, 22.0),
+            (Block.PaddingProperty, new Thickness(18, 12, 18, 9)),
+            (Block.MarginProperty, new Thickness(0, 10, 0, 16)),
             (Block.BorderBrushProperty, 取画刷("边框画刷")),
             (Block.BorderThicknessProperty, new Thickness(1)));
 
@@ -65,8 +66,8 @@ internal static class 预览样式
             (TextElement.BackgroundProperty, new SolidColorBrush(Color.FromRgb(5, 9, 14))),
             (Block.BorderBrushProperty, 取画刷("链接画刷")),
             (Block.BorderThicknessProperty, new Thickness(3, 0, 0, 0)),
-            (Block.PaddingProperty, new Thickness(18, 4, 12, 4)),
-            (Block.MarginProperty, new Thickness(0, 4, 0, 20)));
+            (Block.PaddingProperty, new Thickness(18, 6, 12, 3)),
+            (Block.MarginProperty, new Thickness(0, 10, 0, 16)));
 
         文档.Resources[Styles.HyperlinkStyleKey] = 创建样式(typeof(Hyperlink), "链接",
             (TextElement.ForegroundProperty, 取画刷("链接画刷")),
@@ -101,7 +102,7 @@ internal static class 预览样式
         文档.Resources[Styles.TableCellStyleKey] = 创建样式(typeof(TableCell), "表格单元格",
             (Block.BorderBrushProperty, 取画刷("边框画刷")),
             (Block.BorderThicknessProperty, new Thickness(0, 0, 1, 1)),
-            (Block.PaddingProperty, new Thickness(12, 9, 12, 9)));
+            (Block.PaddingProperty, new Thickness(12, 6, 12, 6)));
 
         文档.Resources[Styles.TableHeaderStyleKey] = 创建样式(typeof(TableRow), "表头",
             (TextElement.ForegroundProperty, 取画刷("标题画刷")),
@@ -116,6 +117,48 @@ internal static class 预览样式
         文档.Resources[Styles.TaskListStyleKey] = 创建样式(typeof(CheckBox), "任务列表",
             (Control.MarginProperty, new Thickness(0, 0, 6, -2)),
             (Control.ForegroundProperty, 取画刷("代码画刷")));
+    }
+
+    /// <summary>
+    /// 引用块内部的段落不能沿用正文的 16px 段后距，否则底部的实际留白会比顶部大出一截。
+    /// </summary>
+    public static void 应用区块间距(FlowDocument 文档)
+    {
+        foreach (var 节 in 文档.Blocks.OfType<Section>().Where(节 => Equals(节.Tag, "引用")))
+        {
+            foreach (var 段落 in 节.Blocks.OfType<Paragraph>())
+            {
+                段落.Margin = new Thickness(0);
+                段落.LineHeight = 28;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 表格内段落使用紧凑排版：清零段后距并把行高压到 26，配合单元格 6px 上下内边距，
+    /// 使每行视觉高度约为 40px。正文段落样式是全局共用的，故只在单元格内做本地覆盖。
+    /// </summary>
+    public static void 紧凑化单元格段落(TableCell 单元格)
+    {
+        foreach (var 段落 in 单元格.Blocks.OfType<Paragraph>())
+        {
+            段落.Margin = new Thickness(0);
+            段落.LineHeight = 26;
+        }
+    }
+
+    /// <summary>
+    /// 遍历文档内所有表格，统一应用紧凑行距。
+    /// </summary>
+    public static void 应用表格紧凑排版(FlowDocument 文档)
+    {
+        foreach (var 表格 in 文档.Blocks.OfType<Table>().ToArray())
+        {
+            foreach (var 单元格 in 表格.RowGroups.SelectMany(组 => 组.Rows).SelectMany(行 => 行.Cells))
+            {
+                紧凑化单元格段落(单元格);
+            }
+        }
     }
 
     /// <summary>
@@ -195,3 +238,4 @@ internal static class 预览样式
 
     private static Brush 取画刷(string 键) => (Brush)Application.Current.FindResource(键);
 }
+

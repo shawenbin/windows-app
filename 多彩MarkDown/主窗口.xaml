@@ -22,6 +22,10 @@
                 <Separator />
                 <MenuItem Header="退出(_X)" Click="退出_Click" />
             </MenuItem>
+            <MenuItem Header="编辑(_E)" SubmenuOpened="编辑菜单_打开子菜单">
+                <MenuItem x:Name="撤销菜单" Header="撤销(_U)" InputGestureText="Ctrl+Z" Click="撤销_Click" />
+                <MenuItem x:Name="恢复菜单" Header="恢复(_R)" InputGestureText="Ctrl+Y" Click="恢复_Click" />
+            </MenuItem>
             <MenuItem Header="样式(_S)">
                 <MenuItem Header="粗体(_B)" InputGestureText="Ctrl+B" Tag="**" Click="行内样式_Click" />
                 <MenuItem Header="斜体(_I)" InputGestureText="Ctrl+I" Tag="*" Click="行内样式_Click" />
@@ -90,6 +94,7 @@
                          HorizontalScrollBarVisibility="Auto"
                          VerticalScrollBarVisibility="Auto"
                          SpellCheck.IsEnabled="False"
+                         PreviewMouseRightButtonUp="渲染编辑区_右键"
                          TextChanged="渲染编辑区_TextChanged" />
         </Grid>
     </DockPanel>

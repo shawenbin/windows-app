@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Interop;
 using System.Windows.Navigation;
 using Markdig;
@@ -21,9 +22,23 @@ namespace 多彩MarkDown;
 public partial class 主窗口 : Window
 {
     private static readonly UTF8Encoding UTF8无BOM = new(false);
-    private static readonly MarkdownPipeline 渲染管道 = new MarkdownPipelineBuilder()
-        .UseAdvancedExtensions()
-        .Build();
+    // 高级扩展默认把单个 ~x~ 解析为下标、^x^ 解析为上标，会吞掉中文区间写法（如 2025-07~09）。
+    // Markdig 0.22 的 UseEmphasisExtras 在扩展已存在时不替换（AddIfNotAlready），
+    // 必须先移除旧扩展，再以“删除线 + 高亮”重新添加，让单个 ~ 按字面显示。
+    private static readonly MarkdownPipeline 渲染管道 = 构建渲染管道();
+
+    private static MarkdownPipeline 构建渲染管道()
+    {
+        var 构建器 = new MarkdownPipelineBuilder().UseAdvancedExtensions();
+        var 强调扩展 = 构建器.Extensions.Find<Markdig.Extensions.EmphasisExtras.EmphasisExtraExtension>();
+        if (强调扩展 is not null)
+        {
+            构建器.Extensions.Remove(强调扩展);
+        }
+        构建器.UseEmphasisExtras(Markdig.Extensions.EmphasisExtras.EmphasisExtraOptions.Strikethrough |
+                                 Markdig.Extensions.EmphasisExtras.EmphasisExtraOptions.Marked);
+        return 构建器.Build();
+    }
 
     private string? 当前文件路径;
     private bool 已修改;
@@ -89,6 +104,99 @@ public partial class 主窗口 : Window
         {
             MessageBox.Show(this, $"无法打开关于窗口：\n{异常.Message}", "错误", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    private void 编辑菜单_打开子菜单(object sender, RoutedEventArgs e)
+    {
+        // 撤销栈随焦点在两个编辑区之间切换，打开菜单时按当前编辑区刷新可用状态。
+        撤销菜单.IsEnabled = 当前编辑区可撤销();
+        恢复菜单.IsEnabled = 当前编辑区可恢复();
+    }
+
+    private bool 当前编辑区可撤销() => 是否渲染模式 ? 渲染编辑区.CanUndo : 编辑框.CanUndo;
+
+    private bool 当前编辑区可恢复() => 是否渲染模式 ? 渲染编辑区.CanRedo : 编辑框.CanRedo;
+
+    private void 撤销_Click(object sender, RoutedEventArgs e)
+    {
+        if (是否渲染模式)
+        {
+            渲染编辑区.Undo();
+            return;
+        }
+
+        编辑框.Undo();
+    }
+
+    private void 恢复_Click(object sender, RoutedEventArgs e)
+    {
+        if (是否渲染模式)
+        {
+            渲染编辑区.Redo();
+            return;
+        }
+
+        编辑框.Redo();
+    }
+
+    /// <summary>
+    /// 仅在右键落在表格单元格内时弹出表格操作菜单；其余位置保持原行为。
+    /// </summary>
+    private void 渲染编辑区_右键(object sender, MouseButtonEventArgs e)
+    {
+        var 鼠标位置 = e.GetPosition(渲染编辑区);
+        var 文档位置 = 渲染编辑区.GetPositionFromPoint(鼠标位置, true);
+        var 单元格 = 表格编辑.定位单元格(文档位置);
+        if (单元格 is null)
+        {
+            return;
+        }
+
+        e.Handled = true;
+
+        if (文档位置 is not null)
+        {
+            渲染编辑区.CaretPosition = 文档位置;
+        }
+
+        var 菜单 = new ContextMenu
+        {
+            PlacementTarget = 渲染编辑区,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint
+        };
+        菜单.Items.Add(创建菜单项("删除当前行", () => 表格编辑.删除行(单元格)));
+        菜单.Items.Add(new Separator());
+        菜单.Items.Add(创建菜单项("在上方插入行", () => 表格编辑.插入行(单元格, 在上方: true)));
+        菜单.Items.Add(创建菜单项("在下方插入行", () => 表格编辑.插入行(单元格, 在上方: false)));
+        菜单.Items.Add(new Separator());
+        菜单.Items.Add(创建菜单项("删除当前列", () => 表格编辑.删除列(单元格)));
+        菜单.Items.Add(new Separator());
+        菜单.Items.Add(创建菜单项("在左侧插入列", () => 表格编辑.插入列(单元格, 在左侧: true)));
+        菜单.Items.Add(创建菜单项("在右侧插入列", () => 表格编辑.插入列(单元格, 在左侧: false)));
+
+        渲染编辑区.ContextMenu = 菜单;
+        菜单.IsOpen = true;
+    }
+
+    private MenuItem 创建菜单项(string 标题, Action 操作)
+    {
+        var 项 = new MenuItem { Header = 标题 };
+        项.Click += (_, _) =>
+        {
+            // 用 BeginChange/EndChange 把整次行列增删合并为一步，便于撤销。
+            渲染编辑区.BeginChange();
+            try
+            {
+                操作();
+            }
+            finally
+            {
+                渲染编辑区.EndChange();
+            }
+
+            标记渲染内容已修改();
+        };
+        return 项;
     }
 
     private void 应用行内样式(string 标记)
@@ -373,8 +481,19 @@ public partial class 主窗口 : Window
         try
         {
             正在更新文档 = true;
-            var 渲染文档 = WpfMarkdown.ToFlowDocument(编辑框.Text, 渲染管道);
+            // 中文句末的 **…。**下一句 会被 CommonMark 判为不可闭合，先临时修正再解析。
+            var 预处理后 = 中文强调.预处理(编辑框.Text);
+            var 渲染文档 = WpfMarkdown.ToFlowDocument(预处理后, 渲染管道);
+            中文强调.清理(渲染文档);
             预览样式.配置文档(渲染文档);
+            预览样式.应用区块间距(渲染文档);
+            预览样式.应用表格紧凑排版(渲染文档);
+            表格列宽.应用(渲染文档, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            // 相对路径按文档目录解析；加载失败的图片退化为替代文字，避免留下大段空白。
+            图片显示.应用(渲染文档,
+                图片显示.收集图片地址(预处理后, 渲染管道),
+                当前文件路径 is null ? null : Path.GetDirectoryName(当前文件路径),
+                900);
             渲染编辑区.Document = 渲染文档;
             渲染编辑区.UpdateLayout();
             预览样式.应用类型颜色(渲染文档);
@@ -550,3 +669,7 @@ public partial class 主窗口 : Window
         base.OnClosing(e);
     }
 }
+
+
+
+

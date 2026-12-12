@@ -319,5 +319,15 @@
             <Setter Property="Foreground" Value="{StaticResource 正文画刷}" />
             <Setter Property="BorderBrush" Value="{StaticResource 边框画刷}" />
         </Style>
+
+        <!-- 右键菜单（ContextMenu）位于独立 Popup，需显式指定暗色底，否则浅色文字落在系统白底上不可见。 -->
+        <Style TargetType="ContextMenu">
+            <Setter Property="Background" Value="{StaticResource 弹出菜单背景画刷}" />
+            <Setter Property="Foreground" Value="{StaticResource 正文画刷}" />
+            <Setter Property="BorderBrush" Value="{StaticResource 边框画刷}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="4" />
+            <Setter Property="HasDropShadow" Value="True" />
+        </Style>
     </Application.Resources>
 </Application>
