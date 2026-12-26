@@ -40,7 +40,31 @@ public partial class 主窗口 : Window
         return 构建器.Build();
     }
 
+    /// <summary>磁盘文件指纹，用于识别外部程序对同一文件的修改。</summary>
+    private sealed record 文件指纹(DateTime 修改时间Utc, long 字节数)
+    {
+        public static 文件指纹? 读取(string? 路径)
+        {
+            if (string.IsNullOrWhiteSpace(路径))
+            {
+                return null;
+            }
+
+            try
+            {
+                var 信息 = new FileInfo(路径);
+                return 信息.Exists ? new 文件指纹(信息.LastWriteTimeUtc, 信息.Length) : null;
+            }
+            catch (Exception 异常) when (异常 is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {
+                return null;
+            }
+        }
+    }
+
     private string? 当前文件路径;
+    private 文件指纹? 已保存指纹;
+    private 文件指纹? 已忽略的焦点指纹;
     private bool 已修改;
     private bool 正在更新文档;
     private bool 是否渲染模式;
@@ -50,6 +74,7 @@ public partial class 主窗口 : Window
     {
         InitializeComponent();
         SourceInitialized += 主窗口_源已初始化;
+        Activated += 主窗口_激活;
         渲染编辑区.AddHandler(Hyperlink.RequestNavigateEvent, new RequestNavigateEventHandler(超链接_跳转));
         DataObject.AddPastingHandler(渲染编辑区, 渲染编辑区_粘贴);
         更新标题();
@@ -270,16 +295,94 @@ public partial class 主窗口 : Window
         }
     }
 
-    private void 尝试打开文档(string 路径)
+    /// <summary>以共享读写方式读取文档，不阻止其它进程读取或写入同一文件。</summary>
+    private static string 读取文档(string 路径)
+    {
+        using var 流 = new FileStream(路径, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var 读取器 = new StreamReader(流, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return 读取器.ReadToEnd();
+    }
+
+    /// <summary>以共享读写方式写入文档（UTF-8 无 BOM），不独占文件。</summary>
+    private static void 写入文档(string 路径, string 内容)
+    {
+        using var 流 = new FileStream(路径, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+        using var 写入器 = new StreamWriter(流, UTF8无BOM);
+        写入器.Write(内容);
+    }
+
+    private bool 尝试打开文档(string 路径)
     {
         try
         {
-            var 内容 = File.ReadAllText(路径);
+            var 内容 = 读取文档(路径);
             设置文档内容(内容, Path.GetFullPath(路径), 打开后渲染: true);
+            return true;
         }
         catch (Exception 异常) when (异常 is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             MessageBox.Show(this, $"无法打开文档：\n{异常.Message}", "打开失败", MessageBoxButton.OK, MessageBoxImage.Error);
+            return false;
+        }
+    }
+
+    private void 主窗口_激活(object? sender, EventArgs e)
+    {
+        检查外部修改(保存前: false);
+    }
+
+    /// <summary>
+    /// 比对磁盘指纹与打开（或上次保存）时的指纹，变化时由用户选择处理方式。
+    /// 返回 true 表示可以继续保存；false 表示已重新加载或应中止本次操作。
+    /// </summary>
+    private bool 检查外部修改(bool 保存前)
+    {
+        if (string.IsNullOrWhiteSpace(当前文件路径) || 已保存指纹 is null)
+        {
+            return true;
+        }
+
+        var 当前指纹 = 文件指纹.读取(当前文件路径);
+        if (当前指纹 == 已保存指纹 || (!保存前 && 当前指纹 == 已忽略的焦点指纹))
+        {
+            return true;
+        }
+
+        var 提示窗口 = new 外部修改提示窗口(
+            Path.GetFileName(当前文件路径),
+            保存前,
+            已修改 || 渲染内容已修改)
+        {
+            Owner = this
+        };
+        var 选择 = 提示窗口.显示选择();
+
+        switch (选择)
+        {
+            case 外部修改选择.重新加载:
+                if (尝试打开文档(当前文件路径))
+                {
+                    状态文本.Text = $"已重新加载：{当前文件路径}";
+                }
+                else if (当前指纹 is null)
+                {
+                    // 文件已被外部删除或移走，暂不重复提示；下次保存会重新创建。
+                    已保存指纹 = null;
+                }
+
+                已忽略的焦点指纹 = null;
+                return false;
+
+            case 外部修改选择.保留当前内容:
+                已保存指纹 = 当前指纹;
+                已忽略的焦点指纹 = null;
+                状态文本.Text = "已保留当前内容，保存时将覆盖外部修改";
+                return true;
+
+            default:
+                // 同一指纹在本次焦点周期内不再重复弹窗；主动保存时仍会再次提示。
+                已忽略的焦点指纹 = 当前指纹;
+                return false;
         }
     }
 
@@ -315,6 +418,13 @@ public partial class 主窗口 : Window
 
     private bool 写入当前文档(string 路径)
     {
+        var 规范化路径 = Path.GetFullPath(路径);
+        if (string.Equals(规范化路径, 当前文件路径, StringComparison.OrdinalIgnoreCase)
+            && !检查外部修改(保存前: true))
+        {
+            return false;
+        }
+
         try
         {
             同步渲染到源码();
@@ -327,8 +437,10 @@ public partial class 主窗口 : Window
 
         try
         {
-            File.WriteAllText(路径, 编辑框.Text, UTF8无BOM);
-            当前文件路径 = Path.GetFullPath(路径);
+            写入文档(路径, 编辑框.Text);
+            当前文件路径 = 规范化路径;
+            已保存指纹 = 文件指纹.读取(规范化路径);
+            已忽略的焦点指纹 = null;
             已修改 = false;
             渲染内容已修改 = false;
             更新标题();
@@ -350,6 +462,8 @@ public partial class 主窗口 : Window
             编辑框.Text = 内容;
             渲染编辑区.Document = new FlowDocument();
             当前文件路径 = 路径;
+            已保存指纹 = 文件指纹.读取(路径);
+            已忽略的焦点指纹 = null;
             已修改 = false;
             渲染内容已修改 = false;
         }
@@ -487,6 +601,7 @@ public partial class 主窗口 : Window
             中文强调.清理(渲染文档);
             预览样式.配置文档(渲染文档);
             预览样式.应用区块间距(渲染文档);
+            预览样式.统一列表缩进(渲染文档);
             预览样式.应用表格紧凑排版(渲染文档);
             表格列宽.应用(渲染文档, VisualTreeHelper.GetDpi(this).PixelsPerDip);
             // 相对路径按文档目录解析；加载失败的图片退化为替代文字，避免留下大段空白。
@@ -502,6 +617,8 @@ public partial class 主窗口 : Window
             是否渲染模式 = true;
             编辑框.Visibility = Visibility.Collapsed;
             渲染编辑区.Visibility = Visibility.Visible;
+            渲染编辑区.UpdateLayout();
+            渲染编辑区.UpdateLayout();
             模式菜单.Header = "文本模式";
         }
         catch (Exception 异常)
@@ -654,7 +771,52 @@ public partial class 主窗口 : Window
         {
             设置窗口属性(窗口句柄, 19, ref 启用暗色, Marshal.SizeOf<int>());
         }
+
+        应用任务栏图标(窗口句柄);
     }
+
+    /// <summary>
+    /// 显式把项目图标（构建时由 图标.ico 写入 exe 的图标资源）设为任务的窗口图标。
+    ///
+    /// WPF 的 Window.Icon 已设置过一次，但个别系统上任务栏按钮会沿用旧缓存或取不到小图标；
+    /// 这里在窗口句柄创建后直接发送 WM_SETICON，分别指定 ICON_SMALL 与 ICON_BIG，
+    /// 保证任务栏使用项目里的多彩图标。
+    /// </summary>
+    private void 应用任务栏图标(IntPtr 窗口句柄)
+    {
+        var 程序路径 = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(程序路径) || !File.Exists(程序路径))
+        {
+            return;
+        }
+
+        var 大图标 = new IntPtr[1];
+        var 小图标 = new IntPtr[1];
+        if (提取程序图标(程序路径, 0, 大图标, 小图标, 1) == 0)
+        {
+            return;
+        }
+
+        const uint 设置图标消息 = 0x0080; // WM_SETICON
+        const int 小图标类型 = 0;         // ICON_SMALL：任务栏、窗口标题栏使用
+        const int 大图标类型 = 1;         // ICON_BIG：Alt+Tab 等使用
+
+        if (小图标[0] != IntPtr.Zero)
+        {
+            发送窗口消息(窗口句柄, 设置图标消息, new IntPtr(小图标类型), 小图标[0]);
+        }
+
+        if (大图标[0] != IntPtr.Zero)
+        {
+            发送窗口消息(窗口句柄, 设置图标消息, new IntPtr(大图标类型), 大图标[0]);
+        }
+    }
+
+    [DllImport("shell32.dll", EntryPoint = "ExtractIconExW", CharSet = CharSet.Unicode)]
+    private static extern uint 提取程序图标(string 文件路径, int 图标索引, IntPtr[] 大图标, IntPtr[] 小图标, uint 数量);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr 发送窗口消息(IntPtr 窗口句柄, uint 消息, IntPtr 参数一, IntPtr 参数二);
 
     [DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")]
     private static extern int 设置窗口属性(IntPtr 窗口句柄, int 属性, ref int 属性值, int 值长度);
@@ -669,6 +831,13 @@ public partial class 主窗口 : Window
         base.OnClosing(e);
     }
 }
+
+
+
+
+
+
+
 
 
 

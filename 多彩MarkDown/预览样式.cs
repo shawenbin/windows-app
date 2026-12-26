@@ -121,19 +121,98 @@ internal static class 预览样式
 
     /// <summary>
     /// 引用块内部的段落不能沿用正文的 16px 段后距，否则底部的实际留白会比顶部大出一截。
+    /// 引用内可能嵌列表，列表项里的段落同样会带来 16px 段后距，必须一并清零。
     /// </summary>
     public static void 应用区块间距(FlowDocument 文档)
     {
         foreach (var 节 in 文档.Blocks.OfType<Section>().Where(节 => Equals(节.Tag, "引用")))
         {
-            foreach (var 段落 in 节.Blocks.OfType<Paragraph>())
+            foreach (var 段落 in 枚举全部段落(节.Blocks))
             {
                 段落.Margin = new Thickness(0);
                 段落.LineHeight = 28;
             }
+
+            // 列表在引用内会带上主题默认的左右外边距与内边距：垂直方向必须归零，
+            // 否则引用块底部会多出一截空白；水平方向保留缩进，避免圆点贴住左侧竖线。
+            foreach (var 列表 in 节.Blocks.OfType<List>())
+            {
+                列表.Margin = new Thickness(18, 0, 0, 0);
+                列表.Padding = new Thickness(0);
+                列表.LineHeight = 28;
+            }
         }
     }
 
+    private static IEnumerable<Paragraph> 枚举全部段落(IEnumerable<System.Windows.Documents.Block> 块集合)
+    {
+        foreach (var 块 in 块集合)
+        {
+            switch (块)
+            {
+                case Paragraph 段落:
+                    yield return 段落;
+                    break;
+                case Section 节:
+                    foreach (var 段落 in 枚举全部段落(节.Blocks))
+                    {
+                        yield return 段落;
+                    }
+                    break;
+                case List 列表:
+                    foreach (var 段落 in 列表.ListItems.SelectMany(项 => 枚举全部段落(项.Blocks)))
+                    {
+                        yield return 段落;
+                    }
+                    break;
+                case Table 表格:
+                    foreach (var 段落 in 表格.RowGroups.SelectMany(组 => 组.Rows)
+                                 .SelectMany(行 => 行.Cells)
+                                 .SelectMany(单元格 => 枚举全部段落(单元格.Blocks)))
+                    {
+                        yield return 段落;
+                    }
+                    break;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 统一有序/无序列表的正文起点。
+    ///
+    /// WPF 的列表标记宽度由字形决定（`•` 比 `1.` 窄），因此两类列表的正文起点天然不同
+    /// （实测 52.9 与 76.8，相差约 24px）。这里给所有列表设定一致的水平内边距，
+    /// 并按标记类型补偿 MarkerOffset，使两类列表的第一列文字落在同一垂直线上。
+    /// </summary>
+    public static void 统一列表缩进(FlowDocument 文档)
+    {
+        foreach (var 列表 in 文档.Blocks.OfType<List>())
+        {
+            应用列表缩进(列表);
+        }
+    }
+
+    private static void 应用列表缩进(List 列表)
+    {
+        // 统一左缩进，使外层容器与正文段落保持同一左边界。
+        列表.Margin = new Thickness(0);
+        列表.Padding = new Thickness(24, 0, 0, 0);
+
+        // MarkerOffset 表示标记与正文之间的距离；取同一正值即可让两类列表的
+        // 正文起点一致，同时都保留标记与文字之间的空隙。
+        列表.MarkerOffset = 8;
+
+        foreach (var 项 in 列表.ListItems)
+        {
+            项.Margin = new Thickness(0);
+            项.Padding = new Thickness(0);
+
+            foreach (var 子列表 in 项.Blocks.OfType<List>())
+            {
+                应用列表缩进(子列表);
+            }
+        }
+    }
     /// <summary>
     /// 表格内段落使用紧凑排版：清零段后距并把行高压到 26，配合单元格 6px 上下内边距，
     /// 使每行视觉高度约为 40px。正文段落样式是全局共用的，故只在单元格内做本地覆盖。
@@ -238,4 +317,5 @@ internal static class 预览样式
 
     private static Brush 取画刷(string 键) => (Brush)Application.Current.FindResource(键);
 }
+
 
